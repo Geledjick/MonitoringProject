@@ -5,8 +5,12 @@ use axum::{
 };
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
-use tower_http::{compression::CompressionLayer, cors::CorsLayer};
 use sqlx::PgPool;
+use tower_http::{
+    compression::CompressionLayer,
+    cors::CorsLayer,
+    services::{ServeDir, ServeFile},
+};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -34,13 +38,17 @@ fn db_err(e: sqlx::Error) -> (StatusCode, String) {
     (StatusCode::INTERNAL_SERVER_ERROR, "database error".to_string())
 }
 
-pub fn router(state: AppState) -> Router {
+pub fn router(state: AppState, static_dir: &str) -> Router {
+    let files = ServeDir::new(static_dir)
+        .not_found_service(ServeFile::new(format!("{static_dir}/index.html")));
+    
     Router::new()
         .route("/api/health", get(health))
         .route("/api/sources", get(list_sources))
         .route("/api/metrics", get(list_metrics))
         .route("/api/measurements", get(list_measurements))
         .route("/api/aggregates", get(get_aggregates))
+        .fallback_service(files)
         .with_state(state)
         .layer(CompressionLayer::new())
         .layer(CorsLayer::permissive())
@@ -136,7 +144,7 @@ async fn get_aggregates(
                 avg(value) AS avg,
                 min(value) AS min,
                 max(value) AS max,
-                regr_slope(value, extract(epoch FROM measured_at)::float8) AS slope
+                regr_slope(value, extract(epoch FROM measured_at)::float8) AS slope,
                 extract(epoch FROM (max(measured_at) - min(measured_at)))::float8 AS span_secs
          FROM measurements
          WHERE source_id = $1 AND metric_id = $2

@@ -1,7 +1,13 @@
 [package]
 name = "monitoringbackend"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
 
 [dependencies]
 anyhow = "1.0.105"
@@ -13,6 +19,6 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sqlx = { version = "0.9.1", features = ["runtime-tokio", "postgres", "chrono"] }
 tokio = { version = "1.54.2", features = ["full"] }
-tower-http = { version = "0.7.1", features = ["cors", "compression-gzip"] }
+tower-http = { version = "0.7.1", features = ["cors", "compression-gzip", "fs"] }
 tracing = "0.1.45"
 tracing-subscriber = "0.3.24"

@@ -28,10 +28,15 @@ async fn main() -> anyhow::Result<()> {
 
     tokio::spawn(collector::run(pool.clone())); // copy cuz pool is shared link
 
-    let app = api::router(api::AppState { pool });
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:8080").await?;
+    let static_dir = std::env::var("STATIC_DIR")
+        .unwrap_or_else(|_| "frontend/dist".into());
+    let bind_addr = std::env::var("BIND_ADDR")
+        .unwrap_or_else(|_| "127.0.0.1:8080".into());
     
-    tracing::info!("API listening on http://127.0.0.1:8080");
+    let app = api::router(api::AppState { pool }, &static_dir);
+    let listener = tokio::net::TcpListener::bind(&bind_addr).await?;
+    tracing::info!("API listening on http://{bind_addr}");
+    
     axum::serve(listener, app).with_graceful_shutdown(async {
         tokio::signal::ctrl_c().await.ok();
     }).await?;
