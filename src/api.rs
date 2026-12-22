@@ -48,6 +48,7 @@ pub fn router(state: AppState, static_dir: &str) -> Router {
         .route("/api/metrics", get(list_metrics))
         .route("/api/measurements", get(list_measurements))
         .route("/api/aggregates", get(get_aggregates))
+        .route("/api/overview", get(get_overview))
         .fallback_service(files)
         .with_state(state)
         .layer(CompressionLayer::new())
@@ -78,6 +79,7 @@ async fn list_metrics(State(state): State<AppState>) -> ApiResult<Vec<Metric>> {
 struct RangeParams {
     from: Option<DateTime<Utc>>,
     to: Option<DateTime<Utc>>,
+    points: Option<u32>,
     source: i32,
     metric: i32,
 }
@@ -99,16 +101,22 @@ async fn list_measurements(
     Query(p): Query<RangeParams>,
 ) -> ApiResult<Vec<Point>> {
     let (from, to) = resolve_range(&p);
+    let target = p.points.unwrap_or(300).clamp(10, 2000) as f64;
+    let bucket = (((to - from).num_seconds() as f64) / target).max(10.0);
+    
     let rows = sqlx::query_as::<_, Point>(
-        "SELECT measured_at, value FROM measurements
-         WHERE source_id = $1 AND metric_id = $2
+        "SELECT to_timestamp(floor(extract(epoch FROM measured_at)::float8 / $5) * $5) AS measured_at,
+                avg(value) AS value
+        FROM measurements
+        WHERE source_id = $1 AND metric_id = $2
            AND measured_at >= $3 AND measured_at <= $4
-         ORDER BY measured_at
-         LIMIT 10000",
+        GROUP BY 1
+        ORDER BY 1",
     ).bind(p.source)
     .bind(p.metric)
     .bind(from)
     .bind(to)
+    .bind(bucket)
     .fetch_all(&state.pool)
     .await
     .map_err(db_err)?;
@@ -146,9 +154,9 @@ async fn get_aggregates(
                 max(value) AS max,
                 regr_slope(value, extract(epoch FROM measured_at)::float8) AS slope,
                 extract(epoch FROM (max(measured_at) - min(measured_at)))::float8 AS span_secs
-         FROM measurements
-         WHERE source_id = $1 AND metric_id = $2
-           AND measured_at >= $3 AND measured_at <= $4",
+        FROM measurements
+        WHERE source_id = $1 AND metric_id = $2
+            AND measured_at >= $3 AND measured_at <= $4",
     ).bind(p.source)
     .bind(p.metric)
     .bind(from)
@@ -173,4 +181,53 @@ async fn get_aggregates(
     };
 
     Ok(Json(AggregatesResponse { agg, trend }))
+}
+
+#[derive(Deserialize)]
+struct SourceParam {
+    source: i32,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+struct Overview {
+    metric_id: i32,
+    name: String,
+    unit: String,
+    last_value: Option<f64>,
+    last_at: Option<DateTime<Utc>>,
+    first_value: Option<f64>,
+    min: Option<f64>,
+    max: Option<f64>,
+}
+
+async fn get_overview(
+    State(state): State<AppState>,
+    Query(p): Query<SourceParam>,
+) -> ApiResult<Vec<Overview>> {
+    let rows = sqlx::query_as::<_, Overview>(
+        "SELECT m.id AS metric_id, m.name, m.unit,
+                lt.value AS last_value, lt.measured_at AS last_at,
+                f.value AS first_value,
+                st.min, st.max
+        FROM metrics m
+        LEFT JOIN LATERAL (
+             SELECT value, measured_at FROM measurements
+             WHERE source_id = $1 AND metric_id = m.id
+             ORDER BY measured_at DESC LIMIT 1) lt ON true
+        LEFT JOIN LATERAL (
+             SELECT value FROM measurements
+             WHERE source_id = $1 AND metric_id = m.id
+               AND measured_at >= now() - interval '24 hours'
+             ORDER BY measured_at ASC LIMIT 1) f ON true
+        LEFT JOIN LATERAL (
+             SELECT min(value) AS min, max(value) AS max FROM measurements
+             WHERE source_id = $1 AND metric_id = m.id
+               AND measured_at >= now() - interval '24 hours') st ON true
+        ORDER BY m.id",
+    ).bind(p.source)
+    .fetch_all(&state.pool)
+    .await
+    .map_err(db_err)?;
+
+    Ok(Json(rows))
 }
