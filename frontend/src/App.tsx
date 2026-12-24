@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import CurrencyCard from './CurrencyCard'
 import Detail from './Detail'
+import AlertForm from './AlertForm'
 import {
   type Overview,
   type Period,
@@ -67,6 +68,8 @@ export default function App() {
 
       <div className="section-title">Details</div>
       <Detail sourceId={sourceId} metric={selected} period={period} onPeriod={setPeriod} />
+      <div className="section-title">Alerts</div>
+      <AlertForm sourceId={sourceId} metrics={overview.data} />
     </div>
   )
 }

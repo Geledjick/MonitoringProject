@@ -1,6 +1,8 @@
 use axum::{
     extract::{State, Query},
-    http::StatusCode, routing::get,
+    http::StatusCode,
+    routing::get,
+    routing::post,
     Json, Router,
 };
 use chrono::{DateTime, Duration, Utc};
@@ -11,6 +13,7 @@ use tower_http::{
     cors::CorsLayer,
     services::{ServeDir, ServeFile},
 };
+use crate::alerts;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -32,8 +35,9 @@ struct Metric {
 }
 
 type ApiResult<T> = Result<Json<T>, (StatusCode, String)>;
+pub type ApiError = (StatusCode, String);
 
-fn db_err(e: sqlx::Error) -> (StatusCode, String) {
+pub fn db_err(e: sqlx::Error) -> (StatusCode, String) {
     tracing::error!(error = %e, "database error");
     (StatusCode::INTERNAL_SERVER_ERROR, "database error".to_string())
 }
@@ -49,6 +53,8 @@ pub fn router(state: AppState, static_dir: &str) -> Router {
         .route("/api/measurements", get(list_measurements))
         .route("/api/aggregates", get(get_aggregates))
         .route("/api/overview", get(get_overview))
+        .route("/api/alerts", post(alerts::create_alert))
+        .route("/api/unsubscribe", get(alerts::unsubscribe))
         .fallback_service(files)
         .with_state(state)
         .layer(CompressionLayer::new())

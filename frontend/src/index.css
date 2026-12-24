@@ -88,3 +88,4 @@ select {
 .stat span { display: block; color: var(--muted); font-size: 12px; margin-bottom: 4px; }
 .stat b { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .chart { background: var(--panel); border: 1px solid var(--line); border-top: 0; border-radius: 0 0 6px 6px; padding: 12px 8px 8px; }
+.ok { color: var(--green); font-size: 13px; }

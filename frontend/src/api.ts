@@ -34,6 +34,15 @@ export async function getJson<T>(url: string): Promise<T> {
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
   return res.json()
 }
+export async function sendJson<T>(url: string, method: string, body?: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`)
+  return (res.status === 204 ? undefined : await res.json()) as T
+}
 
 export const hoursAgoIso = (h: number) =>
   new Date(Date.now() - h * 3600_000).toISOString()

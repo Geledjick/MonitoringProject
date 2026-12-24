@@ -3,6 +3,7 @@ use sqlx::postgres::PgPoolOptions;
 
 mod collector;
 mod api;
+mod alerts;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -26,7 +27,9 @@ async fn main() -> anyhow::Result<()> {
     sqlx::migrate!().run(&pool).await?;
     tracing::info!("migrations applied");
 
-    tokio::spawn(collector::run(pool.clone())); // copy cuz pool is shared link
+    // copy cuz pool is shared link
+    tokio::spawn(collector::run(pool.clone()));
+    tokio::spawn(alerts::run(pool.clone()));
 
     let static_dir = std::env::var("STATIC_DIR")
         .unwrap_or_else(|_| "frontend/dist".into());
